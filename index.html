@@ -30,14 +30,14 @@ const notes=[];let text=String(raw).trim();if((text.startsWith('"')&&text.endsWi
 if(text.includes('\t')){text=text.replace(/\t+/g,'\n');notes.push('已将表格单元格分隔为独立行。')}
 text=text.replace(/(\d{5}-\d{4})(?:\s*\1)+/g,(_,zip)=>{notes.push('发现重复邮编，已合并，请核对原文。');return zip});
 text=text.replace(/(\d)(United States(?: of America)?|USA|Canada|United Kingdom|Australia)\b/gi,(_,n,c)=>{notes.push('已拆开邮编与国家名称。');return n+'\n'+c});
-const countries=/^(?:United States(?: of America)?|USA|Canada|United Kingdom|Australia|中国|美国|加拿大|英国|澳大利亚)$/i;
-const seen=new Set(),lines=[];for(let line of text.split('\n')){line=line.replace(/[ ]+/g,' ').replace(/\s*[,，]\s*/g,', ').trim();if(!line)continue;if(countries.test(line)){const key=line.toLowerCase().replace(/united states(?: of america)?|usa|美国/g,'us');if(seen.has(key)){notes.push('已合并重复国家行。');continue}seen.add(key)}lines.push(line)}
+const countries=/^(?:United States(?: of America)?|USA|Canada|United Kingdom|Australia|Netherlands|The Netherlands|荷兰|中国|美国|加拿大|英国|澳大利亚)$/i;
+const seen=new Set(),lines=[];for(let line of text.split('\n')){line=line.replace(/\\+$/,'').replace(/[ ]+/g,' ').replace(/\s*[,，]\s*/g,', ').trim();if(!line)continue;if(countries.test(line)){const key=line.toLowerCase().replace(/united states(?: of america)?|usa|美国/g,'us');if(seen.has(key)){notes.push('已合并重复国家行。');continue}seen.add(key)}lines.push(line)}
 text=lines.join('\n');if(!notes.length&&text!==raw.trim())notes.push('已清理空行、多余空格及不可见字符。');
 return {text,notes:[...new Set(notes)]}}
 function parseAddress(raw){
 const cleaned=normalizeAddress(raw);const text=cleaned.text,notes=cleaned.notes;const pieces=text.split('\n').filter(Boolean);
 const out=parseAddressRules(text);
-const countries=[[/^(?:United States(?: of America)?|USA|US|美国)$/i,'United States'],[/^(?:Canada|加拿大)$/i,'Canada'],[/^(?:United Kingdom|UK|英国)$/i,'United Kingdom'],[/^(?:Australia|澳大利亚)$/i,'Australia']];
+const countries=[[/^(?:United States(?: of America)?|USA|US|美国)$/i,'United States'],[/^(?:Canada|加拿大)$/i,'Canada'],[/^(?:United Kingdom|UK|英国)$/i,'United Kingdom'],[/^(?:Australia|澳大利亚)$/i,'Australia'],[/^(?:Netherlands|The Netherlands|荷兰)$/i,'Netherlands']];
 for(const [pattern,country]of countries)if(pieces.some(p=>pattern.test(p))||new RegExp('\\b'+country+'\\b','i').test(text))out[6]=country;
 const first=pieces[0]||'';if(!out[4]&&/^[A-Za-zÀ-ž][A-Za-zÀ-ž .’'-]{1,80}$/.test(first)&&!countries.some(([re])=>re.test(first))&&!/\b(?:street|road|avenue|drive|lane|parkway|pkwy|city|state|country)\b/i.test(first))out[4]=first;
 if(out[6]==='United States'){
@@ -45,13 +45,22 @@ const stateCodes='AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA
 const re=new RegExp('(?:^|[,\\n])\\s*([^,\\n]+?),?\\s+('+stateCodes.split(' ').join('|')+')\\s+(\\d{5}(?:-\\d{4})?)(?=\\s|,|$)','i');const match=text.match(re);
 if(match){out[5]=match[1].trim();out[7]=match[2].toUpperCase();out[11]=match[3];let street=text.slice(0,match.index).split('\n').filter(l=>l!==out[4]&&!/^(?:姓名|name|phone|tel|email|电话|邮箱|country|国家)\s*[:：]/i.test(l)&&!countries.some(([re])=>re.test(l))).join(', ').replace(/^(?:address|地址|邮寄地址)\s*[:：]\s*/i,'').trim().replace(/[,\s]+$/,'');if(street)out[12]=street}
 }
+let productNotes=[];
+if(out[6]==='Netherlands'){
+const plain=pieces.filter(line=>!/^([^:：]+)\s*[:：]/.test(line));
+const postalLine=plain.find(line=>/\b[1-9]\d{3}\s*[A-Z]{2}\b/i.test(line));
+if(postalLine){const postal=postalLine.match(/\b([1-9]\d{3})\s*([A-Z]{2})\b/i);out[11]=postal[1]+' '+postal[2].toUpperCase();out[5]=postalLine.replace(postal[0],'').replace(/^[,\s]+|[,\s]+$/g,'');if(!out[5]){const pos=plain.indexOf(postalLine);const next=plain[pos+1];if(next&&!countries.some(([re])=>re.test(next)))out[5]=next}}
+const isProduct=line=>/\b(?:xbox|ps[45]|playstation|sku)\b/i.test(line)&&/\b\d+\b/.test(line);
+productNotes=plain.filter(isProduct);const street=plain.filter(line=>line!==postalLine&&line!==out[5]&&line!==out[4]&&!countries.some(([re])=>re.test(line))&&!isProduct(line)&&!line.includes(out.email||'\u0000')&&line!==out[9]&&(/^[\p{L}][\p{L}\p{M}\s.'’\-]+\s+\d+[\p{L}\d\s/\-]*$/u.test(line)||/^\d+\s+[\p{L}]/u.test(line)));
+out[12]=street.join(', ');if(productNotes.length)notes.push('商品描述已移至备注，请在商品区填写实际 SKU。');
+}
 // Explicit labels take precedence over heuristic parsing.
 const labeled={};for(const line of pieces){const m=line.match(/^([^:：]+)\s*[:：]\s*(.*)$/);if(m)labeled[m[1].trim().toLowerCase().replace(/[\s／]/g,c=>c==='／'?'/':'')]=m[2].trim()}
 const pick=(...keys)=>{for(const k of keys)if(labeled[k])return labeled[k];return ''};
 const explicitName=pick('收件人姓名','收货人姓名','收件人','收货人','买家姓名','姓名','recipientname','fullname','recipient','name');if(explicitName)out[4]=explicitName;
 const firstAddress=pick('地址1','地址','收件地址','收货地址','邮寄地址','address1','addressline1','address','streetaddress');const secondAddress=pick('地址2','address2','addressline2');const number=pick('门牌号','门牌号码','housenumber','streetnumber');
 if(firstAddress){let street=firstAddress;if(number&&!new RegExp('(?:^|[^\\p{L}\\p{N}])'+number.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?:$|[^\\p{L}\\p{N}])','u').test(street))street=number+' '+street;out[12]=[street,secondAddress].filter(Boolean).join(', ')}
-const company=pick('公司','公司名称','company','companyname');const region=pick('大区','region');out[14]=[company?'公司：'+company:'',region?'大区：'+region:''].filter(Boolean).join('；');
+const company=pick('公司','公司名称','company','companyname');const region=pick('大区','region');out[14]=[company?'公司：'+company:'',region?'大区：'+region:'',...productNotes.map(line=>'商品描述：'+line)].filter(Boolean).join('；');
 if(!firstAddress&&Object.keys(labeled).length){const loose=pieces.filter(line=>!/^([^:：]+)\s*[:：]/.test(line)&&line!==out[4]&&!countries.some(([re])=>re.test(line))&&!line.includes(out.email||'\u0000'));out[12]=loose.join(', ');if(!out[12])notes.push('未识别到街道地址，请补填地址1或邮寄地址。')}
 out.notes=notes;out.normalized=text;return out}
 function applyAddress(text){if(!text.trim()){$('message').textContent='请先粘贴收件信息。';return}for(const i of [...groups.addressFields,10,11,13,14])set(i,'');const result=parseAddress(text);for(const [i,v]of Object.entries(result))if(/^\d+$/.test(i))set(i,v);if(result.email)parsedExtras[14]=[parsedExtras[14],'邮箱：'+result.email].filter(Boolean).join('；');$('normalized').value=result.normalized;$('cleanedPanel').hidden=false;$('cleanNotes').textContent=(result.notes||[]).join(' ')||'已整理格式，未发现重复邮编或国家行。';$('confirmed').checked=false;const missing=groups.addressFields.filter(i=>!val(i)).map(i=>HEADERS[i].replace('*',''));$('parseStatus').textContent=[missing.length?'请补填：'+missing.join('、'):'解析完成，请核对收件信息。'].join(' ');groups.addressFields.forEach(i=>$('f'+i).classList.toggle('error',!val(i)));$('message').textContent=''}
