@@ -50,14 +50,21 @@ function convert(rows){
  const output=[headers,...records.map(r=>[r.type,...r.ids,r.color,r.count,r.quantity,...Array.from({length:max},(_,i)=>r.names[i]??null),r.notes.join('；')])];
  return {records,output,maxNames:max,headerRow:index+1};
 }
-function makeWorkbook(XLSX,result,originalRows){
- const wb=XLSX.utils.book_new(),ws=XLSX.utils.aoa_to_sheet(result.output);
+function selectExport(result,originalRows,mode='all'){
+ if(!['all','issues','normal'].includes(mode))throw Error('未知下载类型');
+ const indexes=result.records.map((r,i)=>i).filter(i=>mode==='all'||(mode==='issues'?result.records[i].notes.length>0:result.records[i].notes.length===0));
+ return {records:indexes.map(i=>result.records[i]),output:[result.output[0],...indexes.map(i=>result.output[i+1])],originalRows:mode==='all'?originalRows:[...originalRows.slice(0,result.headerRow),...indexes.map(i=>originalRows[result.records[i].sourceRow-1])]};
+}
+function makeWorkbook(XLSX,result,originalRows,mode='all'){
+ const selection=selectExport(result,originalRows,mode);
+ if(!selection.records.length)throw Error(mode==='issues'?'没有异常数据可下载。':'没有正常数据可下载。');
+ const wb=XLSX.utils.book_new(),ws=XLSX.utils.aoa_to_sheet(selection.output);
  ws['!cols']=result.output[0].map((_,i)=>({wch:i===1?26:i===2?15:i===result.output[0].length-1?65:i>=6?19:12}));
  ws['!autofilter']={ref:ws['!ref']};
- const raw=XLSX.utils.aoa_to_sheet(originalRows);
+ const raw=XLSX.utils.aoa_to_sheet(selection.originalRows);
  raw['!cols']=(originalRows[result.headerRow-1]||[]).map((_,i)=>({wch:i===0?26:25}));
  XLSX.utils.book_append_sheet(wb,ws,'整理结果');XLSX.utils.book_append_sheet(wb,raw,'原始数据');
  return wb;
 }
-root.OrderCleaner={REQUIRED,locate,convert,makeWorkbook};
+root.OrderCleaner={REQUIRED,locate,convert,selectExport,makeWorkbook};
 })(typeof globalThis!=='undefined'?globalThis:window);

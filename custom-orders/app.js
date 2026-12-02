@@ -1,8 +1,17 @@
 const $=id=>document.getElementById(id);
 let inputBook=null,sourceRows=null,result=null,fileName='',busy=false,loadId=0,libraryReady=false;
 function status(text,error=false){$('status').textContent=text;$('status').classList.toggle('error',error);}
-function clearResult(){result=null;sourceRows=null;$('download').disabled=true;$('preview').hidden=true;$('metrics').hidden=true;$('empty').hidden=false;$('downloadError').hidden=true;$('issues').checked=false;}
-function setBusy(value){busy=value;$('choose').disabled=value||!libraryReady;$('sheet').disabled=value;$('download').disabled=value||!result;}
+const downloadOptions=[['download','all','全部数据'],['downloadIssues','issues','异常数据'],['downloadNormal','normal','正常数据']];
+function updateDownloads(){
+ const issues=result?result.records.filter(r=>r.notes.length).length:0;
+ for(const [id,mode,label] of downloadOptions){
+  const count=!result?0:mode==='all'?result.records.length:mode==='issues'?issues:result.records.length-issues;
+  $(id).disabled=busy||count===0;
+  $(id).textContent='下载'+label+(result?'（'+count+'）':'');
+ }
+}
+function clearResult(){result=null;sourceRows=null;updateDownloads();$('preview').hidden=true;$('metrics').hidden=true;$('empty').hidden=false;$('downloadError').hidden=true;$('issues').checked=false;}
+function setBusy(value){busy=value;$('choose').disabled=value||!libraryReady;$('sheet').disabled=value;updateDownloads();}
 function render(){
  const records=result.records,issues=records.filter(r=>r.notes.length).length;
  $('metrics').replaceChildren();
@@ -10,7 +19,7 @@ function render(){
   const span=document.createElement('span');span.className='metric'+(warn?' warn':'');
   const b=document.createElement('b');b.textContent=value;span.append(b,document.createTextNode(label));$('metrics').append(span);
  }
- $('metrics').hidden=false;$('empty').hidden=true;$('preview').hidden=false;$('download').disabled=false;
+ $('metrics').hidden=false;$('empty').hidden=true;$('preview').hidden=false;updateDownloads();
  renderTable();
 }
 function renderTable(){
@@ -68,12 +77,12 @@ $('sheet').onchange=processSheet;$('issues').onchange=()=>result&&renderTable();
 for(const event of ['dragenter','dragover'])$('drop').addEventListener(event,e=>{e.preventDefault();$('drop').classList.add('over');});
 for(const event of ['dragleave','drop'])$('drop').addEventListener(event,e=>{e.preventDefault();$('drop').classList.remove('over');});
 $('drop').addEventListener('drop',e=>{if(e.dataTransfer.files.length!==1){status('每次请选择一个 Excel 文件。',true);return;}loadFile(e.dataTransfer.files[0]);});
-$('download').onclick=()=>{
+for(const [id,mode,label] of downloadOptions) $(id).onclick=()=>{
  if(!result||busy)return;
  $('downloadError').hidden=true;
  try{
-  const wb=OrderCleaner.makeWorkbook(XLSX,result,sourceRows);
-  XLSX.writeFile(wb,fileName.replace(/\.(xlsx|xls)$/i,'')+'_整理完成.xlsx',{compression:true});
+  const wb=OrderCleaner.makeWorkbook(XLSX,result,sourceRows,mode);
+  XLSX.writeFile(wb,fileName.replace(/\.(xlsx|xls)$/i,'')+'_'+label+'.xlsx',{compression:true});
  }catch(error){$('downloadError').textContent='导出失败：'+error.message;$('downloadError').hidden=false;}
 };
 setBusy(false);
