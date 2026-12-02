@@ -1,0 +1,63 @@
+/* 定制订单转换：纯函数，同时用于网页与回归验证。 */
+(function(root){
+const REQUIRED=['平台订单号','客户订单号','客户商品名称','客户商品变体','订单商品数量','SKU定制信息'];
+const norm=v=>String(v??'').replace(/\uFEFF/g,'').trim();
+function locate(rows){
+ for(let i=0;i<Math.min(rows.length,30);i++){
+  const labels=rows[i].map(norm);
+  if(REQUIRED.every(h=>labels.includes(h))){
+   if(REQUIRED.some(h=>labels.filter(v=>v===h).length!==1))throw Error('表头存在重复字段，请先检查原表。');
+   return {index:i,columns:Object.fromEntries(REQUIRED.map(h=>[h,labels.indexOf(h)]))};
+  }
+ }
+ throw Error('找不到所需表头：'+REQUIRED.join('、'));
+}
+function convert(rows){
+ const {index,columns}=locate(rows);const records=[];
+ for(let i=index+1;i<rows.length;i++){
+  const row=rows[i];if(!row.some(v=>v!==null&&v!==undefined&&v!==''))continue;
+  const get=h=>row[columns[h]]??null,notes=[];
+  const product=norm(get('客户商品名称')).replace(/\s+/g,' ');
+  const type=product==='Union™ - Collar de puzzle familiar personalizado'?'项链':product==='Union™ - Llavero de puzzle familiar personalizado'?'钥匙扣':'待确认';
+  if(type==='待确认')notes.push('商品未匹配类型规则');
+  const variant=norm(get('客户商品变体'));
+  const parts=variant.split('/');
+  const color=({oro:'金色',plata:'银色',rosa:'玫瑰金'})[norm(parts[0]).toLowerCase()]??null;
+  const match=parts[1]?.match(/^\s*(\d+)\b/);
+  const count=match?Number(match[1]):null;
+  if(!color)notes.push('颜色未匹配规则');
+  if(count===null||!Number.isSafeInteger(count)||count<1)notes.push('名字数量未识别或无效');
+  const sku=norm(get('SKU定制信息'));
+  const fields=sku?sku.split(/[,，]/).map(norm):[];
+  if(fields.length&&/^\d+$/.test(fields[0]))fields.shift();
+  else if(fields.length)notes.push('首字段不是数字编号，已保留');
+  if(fields.some(s=>!s))notes.push('定制信息存在空名字字段');
+  const names=fields.filter(Boolean);
+  if(count!==null&&count!==names.length)notes.push('实际'+names.length+'个名字，与标注'+count+'不符');
+  if(!sku&&type!=='待确认')notes.push('缺少SKU定制信息');
+  const ids=['平台订单号','客户订单号'].map(h=>{
+   const v=get(h);
+   if(v===null||v==='')notes.push(h+'为空（未补填）');
+   if(typeof v==='number'&&Math.abs(v)>=1e15)notes.push(h+'以数值存储，可能已丢失精度，请核对源文件');
+   return v===null?null:String(v);
+  });
+  records.push({sourceRow:i+1,type,ids,color,count,quantity:get('订单商品数量'),names,notes});
+ }
+ if(!records.length)throw Error('表中没有可整理的商品行。');
+ const max=Math.max(1,...records.map(r=>r.names.length));
+ if(max>500)throw Error('单行名字字段超过500个，请检查定制信息是否含有多余逗号。');
+ const headers=['类型','平台订单号','客户订单号','颜色','名字数量','数量',...Array.from({length:max},(_,i)=>'名字'+(i+1)),'核对说明'];
+ const output=[headers,...records.map(r=>[r.type,...r.ids,r.color,r.count,r.quantity,...Array.from({length:max},(_,i)=>r.names[i]??null),r.notes.join('；')])];
+ return {records,output,maxNames:max,headerRow:index+1};
+}
+function makeWorkbook(XLSX,result,originalRows){
+ const wb=XLSX.utils.book_new(),ws=XLSX.utils.aoa_to_sheet(result.output);
+ ws['!cols']=result.output[0].map((_,i)=>({wch:i===1?26:i===2?15:i===result.output[0].length-1?65:i>=6?19:12}));
+ ws['!autofilter']={ref:ws['!ref']};
+ const raw=XLSX.utils.aoa_to_sheet(originalRows);
+ raw['!cols']=(originalRows[result.headerRow-1]||[]).map((_,i)=>({wch:i===0?26:25}));
+ XLSX.utils.book_append_sheet(wb,ws,'整理结果');XLSX.utils.book_append_sheet(wb,raw,'原始数据');
+ return wb;
+}
+root.OrderCleaner={REQUIRED,locate,convert,makeWorkbook};
+})(typeof globalThis!=='undefined'?globalThis:window);
