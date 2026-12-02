@@ -12,6 +12,38 @@ function locate(rows){
  }
  throw Error('找不到所需表头：'+REQUIRED.join('、'));
 }
+function parseCustomization(sku){
+ const notes=[];let removedID=false;
+ // Remove only recognized system metadata; ordinary text and symbols remain intact.
+ const marker='\u0000SYSTEM\u0000';
+ let text=sku.replace(/(^|[,，\r\n])\s*_+has_gpo\s*[:=]?\s*\d+\s*/gi,(_,separator)=>{removedID=true;return separator+marker;});
+ text=text.replace(/_+moonbundle\s*[:=]?\s*(?=\{)/gi,'');
+ let cleaned='';
+ for(let start=0;start<text.length;){
+  if(text[start]!=='{'){cleaned+=text[start++];continue;}
+  let depth=0,quoted=false,escaped=false,end=start,closed=false;
+  for(;end<text.length;end++){
+   const ch=text[end];
+   if(quoted){if(escaped)escaped=false;else if(ch==='\\')escaped=true;else if(ch==='"')quoted=false;continue;}
+   if(ch==='"'){quoted=true;continue;}
+   if(ch==='{')depth++;
+   if(ch==='}'&&--depth===0){closed=true;end++;break;}
+  }
+  const candidate=text.slice(start,end);
+  const isSystem=/"(?:offer_id|bundle_id|config_id|main_product_id)"\s*:/.test(candidate);
+  if(isSystem){
+   cleaned+=marker;
+   try{if(!closed)throw Error();JSON.parse(candidate);}catch{notes.push('系统附加数据不完整或格式异常，请核对原始信息');}
+  }else cleaned+=candidate;
+  start=end;
+ }
+ let fields=cleaned?cleaned.split(/[,，\r\n]/).map(norm):[];
+ fields=fields.filter(field=>field!==marker).map(field=>field.replaceAll(marker,'').trim());
+ if(fields.length&&/^\d+$/.test(fields[0])){fields.shift();removedID=true;}
+ else if(fields.length&&!removedID)notes.push('首字段不是数字编号，已保留');
+ if(fields.some(s=>!s))notes.push('定制信息存在空名字字段');
+ return {names:fields.filter(Boolean),notes};
+}
 function convert(rows){
  const {index,columns}=locate(rows);const records=[];
  for(let i=index+1;i<rows.length;i++){
@@ -28,11 +60,9 @@ function convert(rows){
   if(!color)notes.push('颜色未匹配规则');
   if(count===null||!Number.isSafeInteger(count)||count<1)notes.push('名字数量未识别或无效');
   const sku=norm(get('SKU定制信息'));
-  const fields=sku?sku.split(/[,，]/).map(norm):[];
-  if(fields.length&&/^\d+$/.test(fields[0]))fields.shift();
-  else if(fields.length)notes.push('首字段不是数字编号，已保留');
-  if(fields.some(s=>!s))notes.push('定制信息存在空名字字段');
-  const names=fields.filter(Boolean);
+  const parsed=parseCustomization(sku);
+  notes.push(...parsed.notes);
+  const names=parsed.names;
   if(count!==null&&count!==names.length)notes.push('实际'+names.length+'个名字，与标注'+count+'不符');
   if(!sku&&type!=='待确认')notes.push('缺少SKU定制信息');
   const ids=['平台订单号','客户订单号'].map(h=>{
@@ -66,5 +96,5 @@ function makeWorkbook(XLSX,result,originalRows,mode='all'){
  XLSX.utils.book_append_sheet(wb,ws,'整理结果');XLSX.utils.book_append_sheet(wb,raw,'原始数据');
  return wb;
 }
-root.OrderCleaner={REQUIRED,locate,convert,selectExport,makeWorkbook};
+root.OrderCleaner={REQUIRED,locate,parseCustomization,convert,selectExport,makeWorkbook};
 })(typeof globalThis!=='undefined'?globalThis:window);
