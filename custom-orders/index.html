@@ -25,7 +25,7 @@
 <div class="rule"><strong>商品名称 → 类型</strong><p>Collar de puzzle → 项链<br>Llavero de puzzle → 钥匙扣</p></div>
 <div class="rule"><strong>变体 → 颜色与名字数量</strong><div class="colors"><span class="chip">Oro · 金色</span><span class="chip">Plata · 银色</span><span class="chip">Rosa · 玫瑰金</span></div><div class="example">Oro / 4 piezas → 金色、4</div></div>
 <div class="rule"><strong>定制信息 → 逐列拆分名字</strong><p>过滤数字编号、_has_gpo 和 _moonbundle 系统附加数据后，再按逗号拆分名字。保留名字内部空格、重音和爱心符号。</p></div>
-<div class="rule"><strong>数量不变，异常保留</strong><p>商品数量原样保留。未匹配类型、数量不一致、空订单号均提示核对。</p></div>
+<div class="rule"><strong>数量不变，异常保留</strong><p>同一订单的每个商品明细单独生成，并标注商品序号。变体或定制信息不同均保留，商品数量不累加。完全重复的商品行保留并提示核对。</p></div>
 </div></aside>
 </div>
 <section class="card result" id="result">
@@ -36,5 +36,5 @@
 </section>
 <footer><span>导出包含「整理结果」和「原始数据」，方便随时对照。</span><span>订单号按文本保留 · 不自动补填空订单号</span></footer>
 </main>
-<script src="cleaner.js?v=4"></script><script src="app.js?v=4"></script>
+<script src="cleaner.js?v=5"></script><script src="app.js?v=5"></script>
 </body></html>

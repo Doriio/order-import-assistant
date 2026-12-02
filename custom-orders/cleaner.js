@@ -45,7 +45,7 @@ function parseCustomization(sku){
  return {names:fields.filter(Boolean),notes};
 }
 function convert(rows){
- const {index,columns}=locate(rows);const records=[];
+ const {index,columns}=locate(rows);const records=[],orderCounters=new Map(),seenDetails=new Map();
  for(let i=index+1;i<rows.length;i++){
   const row=rows[i];if(!row.some(v=>v!==null&&v!==undefined&&v!==''))continue;
   const get=h=>row[columns[h]]??null,notes=[];
@@ -71,13 +71,23 @@ function convert(rows){
    if(typeof v==='number'&&Math.abs(v)>=1e15)notes.push(h+'以数值存储，可能已丢失精度，请核对源文件');
    return v===null?null:String(v);
   });
-  records.push({sourceRow:i+1,type,ids,color,count,quantity:get('订单商品数量'),names,notes});
+  // Each source row is a product detail. Never group by order number alone.
+  const orderKey=ids[0]?JSON.stringify(['platform',ids[0]]):ids[1]?JSON.stringify(['customer',ids[1]]):JSON.stringify(['row',i]);
+  const itemNumber=(orderCounters.get(orderKey)||0)+1;
+  orderCounters.set(orderKey,itemNumber);
+  const detailKey=JSON.stringify([orderKey,product,variant,sku]);
+  if(seenDetails.has(detailKey)){
+   const first=seenDetails.get(detailKey);
+   const warning='同订单商品、变体与定制信息重复，请核对是否为独立购买（原表第'+first.sourceRow+'、'+(i+1)+'行）';
+   first.notes.push(warning);notes.push(warning);
+  }else seenDetails.set(detailKey,{sourceRow:i+1,notes});
+  records.push({sourceRow:i+1,itemNumber,type,ids,color,count,quantity:get('订单商品数量'),names,notes});
  }
  if(!records.length)throw Error('表中没有可整理的商品行。');
  const max=Math.max(1,...records.map(r=>r.names.length));
  if(max>500)throw Error('单行名字字段超过500个，请检查定制信息是否含有多余逗号。');
- const headers=['类型','平台订单号','客户订单号','颜色','名字数量','数量',...Array.from({length:max},(_,i)=>'名字'+(i+1)),'核对说明'];
- const output=[headers,...records.map(r=>[r.type,...r.ids,r.color,r.count,r.quantity,...Array.from({length:max},(_,i)=>r.names[i]??null),r.notes.join('；')])];
+ const headers=['类型','平台订单号','客户订单号','颜色','名字数量','数量',...Array.from({length:max},(_,i)=>'名字'+(i+1)),'商品序号','核对说明'];
+ const output=[headers,...records.map(r=>[r.type,...r.ids,r.color,r.count,r.quantity,...Array.from({length:max},(_,i)=>r.names[i]??null),r.itemNumber,r.notes.join('；')])];
  return {records,output,maxNames:max,headerRow:index+1};
 }
 function selectExport(result,originalRows,mode='all'){
