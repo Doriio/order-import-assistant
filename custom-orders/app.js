@@ -11,7 +11,8 @@ function updateDownloads(){
   $(id).textContent='下载'+label+(result?'（'+count+'）':'');
  }
 }
-function clearResult(){result=null;sourceRows=null;updateDownloads();$('preview').hidden=true;$('metrics').hidden=true;$('empty').hidden=false;$('downloadError').hidden=true;$('issues').checked=false;}
+function clearResult(){
+ $('copyStatus').textContent='';result=null;sourceRows=null;updateDownloads();$('preview').hidden=true;$('metrics').hidden=true;$('empty').hidden=false;$('downloadError').hidden=true;$('issues').checked=false;}
 function setBusy(value){busy=value;$('choose').disabled=value||!libraryReady;$('sheet').disabled=value;updateDownloads();}
 function render(){
  const records=result.records,issues=records.filter(r=>r.notes.length).length;
@@ -27,12 +28,13 @@ function renderTable(){
  $('thead').replaceChildren();$('tbody').replaceChildren();
  const tr=document.createElement('tr');
  result.output[0].forEach(label=>{const th=document.createElement('th');th.textContent=label;tr.append(th);});$('thead').append(tr);
- const indexes=result.records.map((r,i)=>({r,i})).filter(({r})=>!$('issues').checked||r.notes.length);
+ const mode=$('copyScope').value;
+ const indexes=result.records.map((r,i)=>({r,i})).filter(({r})=>mode==='all'||(mode==='issues'?r.notes.length>0:r.notes.length===0));
  for(const {r,i}of indexes.slice(0,200)){
   const row=document.createElement('tr');row.title='原表第 '+r.sourceRow+' 行';
   result.output[i+1].forEach((value,j)=>{const td=document.createElement('td');td.textContent=value??'';if(j===result.output[0].length-1&&r.notes.length)td.className='warning';row.append(td);});$('tbody').append(row);
  }
- if(!indexes.length){const row=document.createElement('tr'),cell=document.createElement('td');cell.colSpan=result.output[0].length;cell.textContent='没有需要核对的商品。';row.append(cell);$('tbody').append(row);}
+ if(!indexes.length){const row=document.createElement('tr'),cell=document.createElement('td');cell.colSpan=result.output[0].length;cell.textContent=mode==='normal'?'没有正常数据。':mode==='issues'?'没有异常数据。':'没有商品数据。';row.append(cell);$('tbody').append(row);}
  $('previewCount').textContent='显示 '+Math.min(indexes.length,200)+' / '+indexes.length+' 行';
 }
 function processSheet(){
@@ -74,7 +76,17 @@ async function loadFile(file){
  finally{setBusy(false);$('file').value='';}
 }
 $('choose').onclick=()=>$('file').click();$('file').onchange=e=>loadFile(e.target.files[0]);
-$('sheet').onchange=processSheet;$('issues').onchange=()=>result&&renderTable();
+$('sheet').onchange=processSheet;
+$('copyScope').onchange=()=>{
+ $('issues').checked=$('copyScope').value==='issues';
+ $('copyStatus').textContent='';
+ if(result)renderTable();
+};
+$('issues').onchange=()=>{
+ $('copyScope').value=$('issues').checked?'issues':'all';
+ $('copyStatus').textContent='';
+ if(result)renderTable();
+};
 for(const event of ['dragenter','dragover'])$('drop').addEventListener(event,e=>{e.preventDefault();$('drop').classList.add('over');});
 for(const event of ['dragleave','drop'])$('drop').addEventListener(event,e=>{e.preventDefault();$('drop').classList.remove('over');});
 $('drop').addEventListener('drop',e=>{if(e.dataTransfer.files.length!==1){status('每次请选择一个 Excel 文件。',true);return;}loadFile(e.dataTransfer.files[0]);});
