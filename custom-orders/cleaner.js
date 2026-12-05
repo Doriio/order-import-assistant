@@ -81,13 +81,13 @@ function convert(rows){
    const warning='同订单商品、变体与定制信息重复，请核对是否为独立购买（原表第'+first.sourceRow+'、'+(i+1)+'行）';
    first.notes.push(warning);notes.push(warning);
   }else seenDetails.set(detailKey,{sourceRow:i+1,notes});
-  records.push({sourceRow:i+1,itemNumber,type,ids,color,count,quantity:get('订单商品数量'),names,notes});
+  records.push({sourceRow:i+1,itemNumber,productName:get('客户商品名称'),type,ids,color,count,quantity:get('订单商品数量'),names,notes});
  }
  if(!records.length)throw Error('表中没有可整理的商品行。');
  const max=Math.max(1,...records.map(r=>r.names.length));
  if(max>500)throw Error('单行名字字段超过500个，请检查定制信息是否含有多余逗号。');
- const headers=['类型','平台订单号','客户订单号','颜色','名字数量','数量',...Array.from({length:max},(_,i)=>'名字'+(i+1)),'商品序号','核对说明'];
- const output=[headers,...records.map(r=>[r.type,...r.ids,r.color,r.count,r.quantity,...Array.from({length:max},(_,i)=>r.names[i]??null),r.itemNumber,r.notes.join('；')])];
+ const headers=['类型','平台订单号','客户订单号','颜色','名字数量','数量',...Array.from({length:max},(_,i)=>'名字'+(i+1)),'商品名称','商品序号','核对说明'];
+ const output=[headers,...records.map(r=>[r.type,...r.ids,r.color,r.count,r.quantity,...Array.from({length:max},(_,i)=>r.names[i]??null),r.productName,r.itemNumber,r.notes.join('；')])];
  return {records,output,maxNames:max,headerRow:index+1};
 }
 function selectExport(result,originalRows,mode='all'){
@@ -99,7 +99,7 @@ function makeWorkbook(XLSX,result,originalRows,mode='all'){
  const selection=selectExport(result,originalRows,mode);
  if(!selection.records.length)throw Error(mode==='issues'?'没有异常数据可下载。':'没有正常数据可下载。');
  const wb=XLSX.utils.book_new(),ws=XLSX.utils.aoa_to_sheet(selection.output);
- ws['!cols']=result.output[0].map((_,i)=>({wch:i===1?26:i===2?15:i===result.output[0].length-1?65:i>=6?19:12}));
+ ws['!cols']=result.output[0].map((label,i)=>({wch:label==='商品名称'?62:i===1?26:i===2?15:i===result.output[0].length-1?65:i>=6?19:12}));
  ws['!autofilter']={ref:ws['!ref']};
  const raw=XLSX.utils.aoa_to_sheet(selection.originalRows);
  raw['!cols']=(originalRows[result.headerRow-1]||[]).map((_,i)=>({wch:i===0?26:25}));
