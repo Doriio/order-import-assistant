@@ -3,6 +3,7 @@ let inputBook=null,sourceRows=null,result=null,fileName='',busy=false,loadId=0,l
 function status(text,error=false){$('status').textContent=text;$('status').classList.toggle('error',error);}
 const downloadOptions=[['download','all','全部数据'],['downloadIssues','issues','异常数据'],['downloadNormal','normal','正常数据']];
 function updateDownloads(){
+ $('copyFeishu').disabled=busy||!result;
  const issues=result?result.records.filter(r=>r.notes.length).length:0;
  for(const [id,mode,label] of downloadOptions){
   const count=!result?0:mode==='all'?result.records.length:mode==='issues'?issues:result.records.length-issues;
@@ -82,7 +83,8 @@ for(const [id,mode,label] of downloadOptions) $(id).onclick=()=>{
  $('downloadError').hidden=true;
  try{
   const wb=OrderCleaner.makeWorkbook(XLSX,result,sourceRows,mode);
-  XLSX.writeFile(wb,fileName.replace(/\.(xlsx|xls)$/i,'')+'_'+label+'.xlsx',{compression:true});
+  const bytes=OrderCleaner.styledExcelBytes(XLSX,wb),url=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+  const link=document.createElement('a');link.href=url;link.download=fileName.replace(/\.(xlsx|xls)$/i,'')+'_'+label+'.xlsx';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
  }catch(error){$('downloadError').textContent='导出失败：'+error.message;$('downloadError').hidden=false;}
 };
 setBusy(false);
@@ -90,3 +92,12 @@ const library=document.createElement('script');library.src='vendor/xlsx.full.min
 library.onload=()=>{if(!globalThis.XLSX){status('Excel组件不可用，请刷新重试。',true);return;}libraryReady=true;setBusy(false);status('准备就绪。选择文件即可自动整理。');};
 library.onerror=()=>status('Excel组件加载失败，请刷新页面后重试。',true);
 document.head.append(library);
+
+$('copyFeishu').onclick=async()=>{
+ if(!result||busy)return;
+ try{
+  const text=OrderCleaner.clipboardText(result,$('copyScope').value,$('copyHeaders').checked);
+  await navigator.clipboard.writeText(text);
+  $('copyStatus').textContent='已复制。请在飞书选择起始单元格后粘贴；使用目标区域的字体和字号，建议先设为12号。';
+ }catch(error){$('copyStatus').textContent='复制失败：'+error.message+' 请检查浏览器剪贴板权限后重试。';}
+};

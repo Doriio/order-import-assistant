@@ -30,11 +30,11 @@
 </div>
 <section class="card result" id="result">
 <div class="result-head"><div><h2>整理结果</h2><div class="metrics" id="metrics" hidden></div></div><div class="download-actions" role="group" aria-label="下载数据"><button class="btn" id="download" disabled>下载全部数据</button><button class="btn secondary" id="downloadIssues" disabled>下载异常数据</button><button class="btn secondary" id="downloadNormal" disabled>下载正常数据</button></div></div>
-<div id="empty" class="empty"><svg width="35" height="35" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18M9 9v12M3 15h18"/></svg>上传文件后，整理结果会显示在这里</div>
+<div class="filters"><label for="copyScope">复制到飞书</label><select id="copyScope"><option value="all">全部数据</option><option value="issues">异常数据</option><option value="normal" selected>正常数据</option></select><label><input type="checkbox" id="copyHeaders">包含表头</label><button class="btn secondary" id="copyFeishu" disabled>复制到飞书</button><span class="subtle">无格式复制，使用飞书目标区域字体；粘贴前将目标区域设为12号。</span><p id="copyStatus" class="subtle" role="status" aria-live="polite"></p></div><div id="empty" class="empty"><svg width="35" height="35" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18M9 9v12M3 15h18"/></svg>上传文件后，整理结果会显示在这里</div>
 <div id="preview" hidden><div class="filters"><label><input type="checkbox" id="issues">只看需要核对的商品</label><span class="subtle" id="previewCount"></span></div><div class="table-wrap"><table><thead id="thead"></thead><tbody id="tbody"></tbody></table></div><p class="table-note">预览最多显示 200 行。异常数据指需要核对的商品行，正常数据指无需核对的商品行；三个下载选项独立于预览筛选。</p></div>
 <p class="notice error" id="downloadError" role="alert" hidden></p>
 </section>
 <footer><span>导出包含「整理结果」和「原始数据」，方便随时对照。</span><span>订单号按文本保留 · 不自动补填空订单号</span></footer>
 </main>
-<script src="cleaner.js?v=8"></script><script src="app.js?v=8"></script>
+<script src="cleaner.js?v=9"></script><script src="app.js?v=9"></script>
 </body></html>

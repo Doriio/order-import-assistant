@@ -95,11 +95,31 @@ function selectExport(result,originalRows,mode='all'){
  const indexes=result.records.map((r,i)=>i).filter(i=>mode==='all'||(mode==='issues'?result.records[i].notes.length>0:result.records[i].notes.length===0));
  return {records:indexes.map(i=>result.records[i]),output:[result.output[0],...indexes.map(i=>result.output[i+1])],originalRows:mode==='all'?originalRows:[...originalRows.slice(0,result.headerRow),...indexes.map(i=>originalRows[result.records[i].sourceRow-1])]};
 }
+function exportData(result,records=result.records){
+ const exportHeaders=['商品名称','类型','平台订单号','客户订单号','颜色','名字数量','数量',...Array.from({length:result.maxNames},(_,i)=>'名字'+(i+1))];
+ return [exportHeaders,...records.map(r=>[r.productName,r.type,...r.ids,r.color,r.count,r.quantity,...Array.from({length:result.maxNames},(_,i)=>r.names[i]??null)])];
+}
+function clipboardText(result,mode='all',includeHeaders=true){
+ const records=result.records.filter(r=>mode==='all'||(mode==='issues'?r.notes.length>0:r.notes.length===0));
+ if(!records.length)throw Error('所选范围没有可复制的数据。');
+ const rows=exportData(result,records);
+ return (includeHeaders?rows:rows.slice(1)).map(row=>row.map(v=>String(v??'').replace(/[\t\r\n]+/g,' ')).join('\t')).join('\r\n');
+}
+function styledExcelBytes(XLSX,workbook){
+ const bytes=XLSX.write(workbook,{type:'array',bookType:'xlsx'});
+ const archive=XLSX.CFB.read(new Uint8Array(bytes),{type:'array'});
+ const styles=XLSX.CFB.find(archive,'Root Entry/xl/styles.xml');
+ if(!styles)throw Error('无法设置导出字体。');
+ let xml=new TextDecoder().decode(styles.content);
+ xml=xml.replace(/<fonts\b[\s\S]*?<\/fonts>/,fontBlock=>fontBlock.replace(/<name val="[^"]*"\s*\/>/g,'<name val="Arial"/>').replace(/<sz val="[^"]*"\s*\/>/g,'<sz val="12"/>').replace(/<scheme\b[^>]*\/>/g,''));
+ styles.content=new TextEncoder().encode(xml);styles.size=styles.content.length;
+ return XLSX.CFB.write(archive,{type:'array',fileType:'zip',compression:true});
+}
 function makeWorkbook(XLSX,result,originalRows,mode='all'){
  const selection=selectExport(result,originalRows,mode);
  if(!selection.records.length)throw Error(mode==='issues'?'没有异常数据可下载。':'没有正常数据可下载。');
- const exportHeaders=['商品名称','类型','平台订单号','客户订单号','颜色','名字数量','数量',...Array.from({length:result.maxNames},(_,i)=>'名字'+(i+1))];
- const exportRows=[exportHeaders,...selection.records.map(r=>[r.productName,r.type,...r.ids,r.color,r.count,r.quantity,...Array.from({length:result.maxNames},(_,i)=>r.names[i]??null)])];
+ const exportRows=exportData(result,selection.records);
+ const exportHeaders=exportRows[0];
  const wb=XLSX.utils.book_new(),ws=XLSX.utils.aoa_to_sheet(exportRows);
  ws['!cols']=exportHeaders.map((label,i)=>({wch:label==='商品名称'?62:label==='平台订单号'?26:label==='客户订单号'?15:i>=7?19:12}));
  ws['!autofilter']={ref:ws['!ref']};
@@ -108,5 +128,5 @@ function makeWorkbook(XLSX,result,originalRows,mode='all'){
  XLSX.utils.book_append_sheet(wb,ws,'整理结果');XLSX.utils.book_append_sheet(wb,raw,'原始数据');
  return wb;
 }
-root.OrderCleaner={REQUIRED,locate,parseCustomization,convert,selectExport,makeWorkbook};
+root.OrderCleaner={REQUIRED,locate,parseCustomization,convert,selectExport,exportData,clipboardText,styledExcelBytes,makeWorkbook};
 })(typeof globalThis!=='undefined'?globalThis:window);
