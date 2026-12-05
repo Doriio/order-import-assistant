@@ -86,8 +86,8 @@ function convert(rows){
  if(!records.length)throw Error('表中没有可整理的商品行。');
  const max=Math.max(1,...records.map(r=>r.names.length));
  if(max>500)throw Error('单行名字字段超过500个，请检查定制信息是否含有多余逗号。');
- const headers=['类型','平台订单号','客户订单号','颜色','名字数量','数量',...Array.from({length:max},(_,i)=>'名字'+(i+1)),'商品名称','商品序号','核对说明'];
- const output=[headers,...records.map(r=>[r.type,...r.ids,r.color,r.count,r.quantity,...Array.from({length:max},(_,i)=>r.names[i]??null),r.productName,r.itemNumber,r.notes.join('；')])];
+ const headers=['商品名称','类型','平台订单号','客户订单号','颜色','名字数量','数量',...Array.from({length:max},(_,i)=>'名字'+(i+1)),'商品序号','核对说明'];
+ const output=[headers,...records.map(r=>[r.productName,r.type,...r.ids,r.color,r.count,r.quantity,...Array.from({length:max},(_,i)=>r.names[i]??null),r.itemNumber,r.notes.join('；')])];
  return {records,output,maxNames:max,headerRow:index+1};
 }
 function selectExport(result,originalRows,mode='all'){
