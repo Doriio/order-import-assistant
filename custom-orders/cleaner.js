@@ -98,8 +98,10 @@ function selectExport(result,originalRows,mode='all'){
 function makeWorkbook(XLSX,result,originalRows,mode='all'){
  const selection=selectExport(result,originalRows,mode);
  if(!selection.records.length)throw Error(mode==='issues'?'没有异常数据可下载。':'没有正常数据可下载。');
- const wb=XLSX.utils.book_new(),ws=XLSX.utils.aoa_to_sheet(selection.output);
- ws['!cols']=result.output[0].map((label,i)=>({wch:label==='商品名称'?62:i===1?26:i===2?15:i===result.output[0].length-1?65:i>=6?19:12}));
+ const exportHeaders=['商品名称','类型','平台订单号','客户订单号','颜色','名字数量','数量',...Array.from({length:result.maxNames},(_,i)=>'名字'+(i+1))];
+ const exportRows=[exportHeaders,...selection.records.map(r=>[r.productName,r.type,...r.ids,r.color,r.count,r.quantity,...Array.from({length:result.maxNames},(_,i)=>r.names[i]??null)])];
+ const wb=XLSX.utils.book_new(),ws=XLSX.utils.aoa_to_sheet(exportRows);
+ ws['!cols']=exportHeaders.map((label,i)=>({wch:label==='商品名称'?62:label==='平台订单号'?26:label==='客户订单号'?15:i>=7?19:12}));
  ws['!autofilter']={ref:ws['!ref']};
  const raw=XLSX.utils.aoa_to_sheet(selection.originalRows);
  raw['!cols']=(originalRows[result.headerRow-1]||[]).map((_,i)=>({wch:i===0?26:25}));
