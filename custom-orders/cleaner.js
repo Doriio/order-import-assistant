@@ -73,7 +73,8 @@ function convert(rows){
   if(count===null||!Number.isSafeInteger(count)||count<1)notes.push('名字数量未识别或无效');
   const sku=norm(get('SKU定制信息'));
   const parsed=parseCustomization(sku);
-  notes.push(...parsed.notes);
+  const alerts=parsed.notes.filter(note=>note==='有定制信息需要检查是否是两个一起的');
+  notes.push(...parsed.notes.filter(note=>!alerts.includes(note)));
   const names=parsed.names;
   if(count!==null&&count!==names.length)notes.push('实际'+names.length+'个名字，与标注'+count+'不符');
   if(!sku&&type!=='待确认')notes.push('缺少SKU定制信息');
@@ -93,13 +94,14 @@ function convert(rows){
    const warning='同订单商品、变体与定制信息重复，请核对是否为独立购买（原表第'+first.sourceRow+'、'+(i+1)+'行）';
    first.notes.push(warning);notes.push(warning);
   }else seenDetails.set(detailKey,{sourceRow:i+1,notes});
-  records.push({sourceRow:i+1,itemNumber,productName:get('客户商品名称'),type,ids,color,count,quantity:get('订单商品数量'),names,notes});
+  records.push({sourceRow:i+1,itemNumber,productName:get('客户商品名称'),type,ids,color,count,quantity:get('订单商品数量'),names,notes,alerts});
  }
  if(!records.length)throw Error('表中没有可整理的商品行。');
+ records.sort((a,b)=>Number(b.alerts.length>0)-Number(a.alerts.length>0));
  const max=Math.max(1,...records.map(r=>r.names.length));
  if(max>500)throw Error('单行名字字段超过500个，请检查定制信息是否含有多余逗号。');
  const headers=['商品名称','类型','平台订单号','客户订单号','颜色','名字数量','数量',...Array.from({length:max},(_,i)=>'名字'+(i+1)),'商品序号','核对说明'];
- const output=[headers,...records.map(r=>[r.productName,r.type,...r.ids,r.color,r.count,r.quantity,...Array.from({length:max},(_,i)=>r.names[i]??null),r.itemNumber,r.notes.join('；')])];
+ const output=[headers,...records.map(r=>[r.productName,r.type,...r.ids,r.color,r.count,r.quantity,...Array.from({length:max},(_,i)=>r.names[i]??null),r.itemNumber,[...r.alerts,...r.notes].join('；')])];
  return {records,output,maxNames:max,headerRow:index+1};
 }
 function selectExport(result,originalRows,mode='all'){
@@ -124,6 +126,17 @@ function styledExcelBytes(XLSX,workbook){
  if(!styles)throw Error('无法设置导出字体。');
  let xml=new TextDecoder().decode(styles.content);
  xml=xml.replace(/<fonts\b[\s\S]*?<\/fonts>/,fontBlock=>fontBlock.replace(/<name val="[^"]*"\s*\/>/g,'<name val="Arial"/>').replace(/<sz val="[^"]*"\s*\/>/g,'<sz val="12"/>').replace(/<scheme\b[^>]*\/>/g,''));
+ if(workbook.pairedRows?.length){
+  const fontId=Number(xml.match(/<fonts count="(\d+)"/)[1]);
+  const styleId=Number(xml.match(/<cellXfs count="(\d+)"/)[1]);
+  xml=xml.replace(/<fonts count="\d+"/,'<fonts count="'+(fontId+1)+'"').replace('</fonts>','<font><sz val="12"/><color rgb="FFCC0000"/><name val="Arial"/><b/></font></fonts>');
+  xml=xml.replace(/<cellXfs count="\d+"/,'<cellXfs count="'+(styleId+1)+'"').replace('</cellXfs>','<xf numFmtId="0" fontId="'+fontId+'" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs>');
+  const sheet=XLSX.CFB.find(archive,'Root Entry/xl/worksheets/sheet1.xml');
+  let sheetXml=new TextDecoder().decode(sheet.content);
+  const redRows=new Set(workbook.pairedRows);
+  sheetXml=sheetXml.replace(/<row\b[^>]*r="(\d+)"[^>]*>[\s\S]*?<\/row>/g,(row,n)=>redRows.has(Number(n))?row.replace(/<c\b([^>]*)>/g,(_,attrs)=>'<c'+attrs.replace(/\s+s="[^"]*"/g,'')+' s="'+styleId+'">'):row);
+  sheet.content=new TextEncoder().encode(sheetXml);sheet.size=sheet.content.length;
+ }
  styles.content=new TextEncoder().encode(xml);styles.size=styles.content.length;
  return XLSX.CFB.write(archive,{type:'array',fileType:'zip',compression:true});
 }
@@ -133,6 +146,7 @@ function makeWorkbook(XLSX,result,originalRows,mode='all'){
  const exportRows=exportData(result,selection.records);
  const exportHeaders=exportRows[0];
  const wb=XLSX.utils.book_new(),ws=XLSX.utils.aoa_to_sheet(exportRows);
+ wb.pairedRows=selection.records.flatMap((r,i)=>r.alerts?.length?[i+2]:[]);
  ws['!cols']=exportHeaders.map((label,i)=>({wch:label==='商品名称'?62:label==='平台订单号'?26:label==='客户订单号'?15:i>=7?19:12}));
  ws['!autofilter']={ref:ws['!ref']};
  const raw=XLSX.utils.aoa_to_sheet(selection.originalRows);

@@ -31,7 +31,7 @@ function renderTable(){
  const mode=$('copyScope').value;
  const indexes=result.records.map((r,i)=>({r,i})).filter(({r})=>mode==='all'||(mode==='issues'?r.notes.length>0:r.notes.length===0));
  for(const {r,i}of indexes.slice(0,200)){
-  const row=document.createElement('tr');row.title='原表第 '+r.sourceRow+' 行';
+  const row=document.createElement('tr');row.title='原表第 '+r.sourceRow+' 行';if(r.alerts?.length)row.className='pair-review';
   result.output[i+1].forEach((value,j)=>{const td=document.createElement('td');td.textContent=value??'';if(j===result.output[0].length-1&&r.notes.length)td.className='warning';row.append(td);});$('tbody').append(row);
  }
  if(!indexes.length){const row=document.createElement('tr'),cell=document.createElement('td');cell.colSpan=result.output[0].length;cell.textContent=mode==='normal'?'没有正常数据。':mode==='issues'?'没有异常数据。':'没有商品数据。';row.append(cell);$('tbody').append(row);}
