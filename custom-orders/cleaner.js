@@ -41,6 +41,18 @@ function parseCustomization(sku){
  fields=fields.filter(field=>field!==marker).map(field=>field.replaceAll(marker,'').trim());
  if(fields.length&&/^\d+$/.test(fields[0])){fields.shift();removedID=true;}
  else if(fields.length&&!removedID)notes.push('首字段不是数字编号，已保留');
+ const hasPairSeparator=/[,，][ \t]*[,，]/.test(cleaned)&&fields.some((field,i)=>!field&&i>0&&i<fields.length-1&&fields.slice(0,i).some(Boolean)&&fields.slice(i+1).some(Boolean));
+ if(hasPairSeparator){
+  const groups=[];let group=[];
+  for(const field of fields){
+   if(field)group.push(field);
+   else if(group.length){groups.push(group.join(', '));group=[];}
+  }
+  if(group.length)groups.push(group.join(', '));
+  notes.push('有定制信息需要检查是否是两个一起的');
+  if(!fields[0]||!fields[fields.length-1])notes.push('定制信息存在空名字字段');
+  return {names:groups,notes};
+ }
  if(fields.some(s=>!s))notes.push('定制信息存在空名字字段');
  return {names:fields.filter(Boolean),notes};
 }
