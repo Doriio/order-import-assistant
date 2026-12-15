@@ -56,28 +56,50 @@ function parseCustomization(sku){
  if(fields.some(s=>!s))notes.push('定制信息存在空名字字段');
  return {names:fields.filter(Boolean),notes};
 }
+const PRODUCTS={
+ 'Union™ - Collar de puzzle familiar personalizado':['项链',true],
+ 'Union™ - Llavero de puzzle familiar personalizado':['钥匙扣',true],
+ 'Calzini Coccola – Confezione da 5 paia':['袜子',false],
+ 'Mysstrumpor – Paket med 5 par':['袜子',false],
+ 'Complemento™ - Pulseras madre e hija':['项链套装',false],
+ '帅哥项链包装袋':['包装袋',false],
+ 'Compañero™ - Pulsera personalizada perro':['狗爪手链',true],
+ 'Iniciales™ - Anillo personalizable iniciales':['定制戒指',true]
+};
+function matchesScope(r,mode='all',productType='all'){
+ if(productType!=='all'&&r.type!==productType)return false;
+ if(mode==='all')return true;
+ if(mode==='noncustom')return r.custom===false;
+ if(r.custom===false)return false;
+ return mode==='issues'?r.notes.length>0:mode==='normal'?r.notes.length===0:false;
+}
 function convert(rows){
  const {index,columns}=locate(rows);const records=[],orderCounters=new Map(),seenDetails=new Map();
  for(let i=index+1;i<rows.length;i++){
   const row=rows[i];if(!row.some(v=>v!==null&&v!==undefined&&v!==''))continue;
   const get=h=>row[columns[h]]??null,notes=[];
   const product=norm(get('客户商品名称')).replace(/\s+/g,' ');
-  const type=product==='Union™ - Collar de puzzle familiar personalizado'?'项链':product==='Union™ - Llavero de puzzle familiar personalizado'?'钥匙扣':'待确认';
+  const [type,custom]=PRODUCTS[product]||['待确认',true];
+  const legacy=type==='项链'||type==='钥匙扣';
   if(type==='待确认')notes.push('商品未匹配类型规则');
   const variant=norm(get('客户商品变体'));
   const parts=variant.split('/');
-  const color=({oro:'金色',plata:'银色',rosa:'玫瑰金'})[norm(parts[0]).toLowerCase()]??null;
+  let color=({oro:'金色',plata:'银色',rosa:'玫瑰金'})[norm(parts[0]).toLowerCase()]??null;
   const match=parts[1]?.match(/^\s*(\d+)\b/);
-  const count=match?Number(match[1]):null;
-  if(!color)notes.push('颜色未匹配规则');
-  if(count===null||!Number.isSafeInteger(count)||count<1)notes.push('名字数量未识别或无效');
+  let count=match?Number(match[1]):null;
+  if(legacy&&!color)notes.push('颜色未匹配规则');
+  if(legacy&&(count===null||!Number.isSafeInteger(count)||count<1))notes.push('名字数量未识别或无效');
   const sku=norm(get('SKU定制信息'));
-  const parsed=parseCustomization(sku);
+  const parsed=custom?parseCustomization(sku):{names:[],notes:[]};
   const alerts=parsed.notes.filter(note=>note==='有定制信息需要检查是否是两个一起的');
   notes.push(...parsed.notes.filter(note=>!alerts.includes(note)));
   const names=parsed.names;
-  if(count!==null&&count!==names.length)notes.push('实际'+names.length+'个名字，与标注'+count+'不符');
-  if(!sku&&type!=='待确认')notes.push('缺少SKU定制信息');
+  if(custom&&count!==null&&count!==names.length)notes.push('实际'+names.length+'个名字，与标注'+count+'不符');
+  if(custom&&!sku&&type!=='待确认')notes.push('缺少SKU定制信息');
+  if(!legacy&&custom&&count===null)count=names.length||null;
+  if(!custom){color=null;count=null;}
+  const remark=type==='定制戒指'?'建任务给BD同步':'';
+  if(remark)notes.push(remark);
   const ids=['平台订单号','客户订单号'].map(h=>{
    const v=get(h);
    if(v===null||v==='')notes.push(h+'为空（未补填）');
@@ -94,27 +116,27 @@ function convert(rows){
    const warning='同订单商品、变体与定制信息重复，请核对是否为独立购买（原表第'+first.sourceRow+'、'+(i+1)+'行）';
    first.notes.push(warning);notes.push(warning);
   }else seenDetails.set(detailKey,{sourceRow:i+1,notes});
-  records.push({sourceRow:i+1,itemNumber,productName:get('客户商品名称'),type,ids,color,count,quantity:get('订单商品数量'),names,notes,alerts});
+  records.push({sourceRow:i+1,itemNumber,custom,remark,productName:get('客户商品名称'),type,ids,color,count,quantity:get('订单商品数量'),names,notes,alerts});
  }
  if(!records.length)throw Error('表中没有可整理的商品行。');
  records.sort((a,b)=>Number(b.alerts.length>0)-Number(a.alerts.length>0));
  const max=Math.max(1,...records.map(r=>r.names.length));
  if(max>500)throw Error('单行名字字段超过500个，请检查定制信息是否含有多余逗号。');
- const headers=['商品名称','类型','平台订单号','客户订单号','颜色','名字数量','数量',...Array.from({length:max},(_,i)=>'名字'+(i+1)),'商品序号','核对说明'];
- const output=[headers,...records.map(r=>[r.productName,r.type,...r.ids,r.color,r.count,r.quantity,...Array.from({length:max},(_,i)=>r.names[i]??null),r.itemNumber,[...r.alerts,...r.notes].join('；')])];
+ const headers=['商品名称','类型','平台订单号','客户订单号','颜色','名字数量','数量',...Array.from({length:max},(_,i)=>'名字'+(i+1)),'商品序号','定制分类','核对说明'];
+ const output=[headers,...records.map(r=>[r.productName,r.type,...r.ids,r.color,r.count,r.quantity,...Array.from({length:max},(_,i)=>r.names[i]??null),r.itemNumber,r.custom?'涉及定制':'不涉及定制',[...r.alerts,...r.notes].join('；')])];
  return {records,output,maxNames:max,headerRow:index+1};
 }
-function selectExport(result,originalRows,mode='all'){
- if(!['all','issues','normal'].includes(mode))throw Error('未知下载类型');
- const indexes=result.records.map((r,i)=>i).filter(i=>mode==='all'||(mode==='issues'?result.records[i].notes.length>0:result.records[i].notes.length===0));
+function selectExport(result,originalRows,mode='all',productType='all'){
+ if(!['all','issues','normal','noncustom'].includes(mode))throw Error('未知下载类型');
+ const indexes=result.records.map((r,i)=>i).filter(i=>matchesScope(result.records[i],mode,productType));
  return {records:indexes.map(i=>result.records[i]),output:[result.output[0],...indexes.map(i=>result.output[i+1])],originalRows:mode==='all'?originalRows:[...originalRows.slice(0,result.headerRow),...indexes.map(i=>originalRows[result.records[i].sourceRow-1])]};
 }
 function exportData(result,records=result.records){
- const exportHeaders=['商品名称','类型','平台订单号','客户订单号','颜色','名字数量','数量',...Array.from({length:result.maxNames},(_,i)=>'名字'+(i+1))];
- return [exportHeaders,...records.map(r=>[r.productName,r.type,...r.ids,r.color,r.count,r.quantity,...Array.from({length:result.maxNames},(_,i)=>r.names[i]??null)])];
+ const exportHeaders=['商品名称','类型','平台订单号','客户订单号','颜色','名字数量','数量',...Array.from({length:result.maxNames},(_,i)=>'名字'+(i+1)),...(result.records.some(r=>r.remark)?['备注']:[])];
+ return [exportHeaders,...records.map(r=>[r.productName,r.type,...r.ids,r.color,r.count,r.quantity,...Array.from({length:result.maxNames},(_,i)=>r.names[i]??null),...(result.records.some(v=>v.remark)?[r.remark||'']:[])])];
 }
-function clipboardText(result,mode='all',includeHeaders=true){
- const records=result.records.filter(r=>mode==='all'||(mode==='issues'?r.notes.length>0:r.notes.length===0));
+function clipboardText(result,mode='all',includeHeaders=true,productType='all'){
+ const records=result.records.filter(r=>matchesScope(r,mode,productType));
  if(!records.length)throw Error('所选范围没有可复制的数据。');
  const rows=exportData(result,records);
  return (includeHeaders?rows:rows.slice(1)).map(row=>row.map(v=>String(v??'').replace(/[\t\r\n]+/g,' ')).join('\t')).join('\r\n');
@@ -140,8 +162,8 @@ function styledExcelBytes(XLSX,workbook){
  styles.content=new TextEncoder().encode(xml);styles.size=styles.content.length;
  return XLSX.CFB.write(archive,{type:'array',fileType:'zip',compression:true});
 }
-function makeWorkbook(XLSX,result,originalRows,mode='all'){
- const selection=selectExport(result,originalRows,mode);
+function makeWorkbook(XLSX,result,originalRows,mode='all',productType='all'){
+ const selection=selectExport(result,originalRows,mode,productType);
  if(!selection.records.length)throw Error(mode==='issues'?'没有异常数据可下载。':'没有正常数据可下载。');
  const exportRows=exportData(result,selection.records);
  const exportHeaders=exportRows[0];
@@ -154,5 +176,5 @@ function makeWorkbook(XLSX,result,originalRows,mode='all'){
  XLSX.utils.book_append_sheet(wb,ws,'整理结果');XLSX.utils.book_append_sheet(wb,raw,'原始数据');
  return wb;
 }
-root.OrderCleaner={REQUIRED,locate,parseCustomization,convert,selectExport,exportData,clipboardText,styledExcelBytes,makeWorkbook};
+root.OrderCleaner={REQUIRED,PRODUCTS,matchesScope,locate,parseCustomization,convert,selectExport,exportData,clipboardText,styledExcelBytes,makeWorkbook};
 })(typeof globalThis!=='undefined'?globalThis:window);

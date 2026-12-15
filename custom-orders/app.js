@@ -1,12 +1,12 @@
 const $=id=>document.getElementById(id);
 let inputBook=null,sourceRows=null,result=null,fileName='',busy=false,loadId=0,libraryReady=false;
 function status(text,error=false){$('status').textContent=text;$('status').classList.toggle('error',error);}
-const downloadOptions=[['download','all','全部数据'],['downloadIssues','issues','异常数据'],['downloadNormal','normal','正常数据']];
+const downloadOptions=[['download','all','全部数据'],['downloadIssues','issues','异常数据'],['downloadNormal','normal','正常数据'],['downloadNoncustom','noncustom','不涉及定制']];
 function updateDownloads(){
  $('copyFeishu').disabled=busy||!result;
- const issues=result?result.records.filter(r=>r.notes.length).length:0;
+ const issues=result?result.records.filter(r=>OrderCleaner.matchesScope(r,'issues')).length:0;
  for(const [id,mode,label] of downloadOptions){
-  const count=!result?0:mode==='all'?result.records.length:mode==='issues'?issues:result.records.length-issues;
+  const count=result?result.records.filter(r=>OrderCleaner.matchesScope(r,mode,$('productType').value)).length:0;
   $(id).disabled=busy||count===0;
   $(id).textContent='下载'+label+(result?'（'+count+'）':'');
  }
@@ -17,7 +17,7 @@ function setBusy(value){busy=value;$('choose').disabled=value||!libraryReady;$('
 function render(){
  const records=result.records,issues=records.filter(r=>r.notes.length).length;
  $('metrics').replaceChildren();
- for(const [value,label,warn]of [[records.length,'行商品',false],[records.filter(r=>r.type!=='待确认').length,'行已分类',false],[issues,'行需核对',true]]){
+ for(const [value,label,warn]of [[records.length,'行商品',false],[records.filter(r=>OrderCleaner.matchesScope(r,'normal')).length,'行正常定制',false],[issues,'行定制异常',true],[records.filter(r=>r.custom===false).length,'行不涉及定制',false]]){
   const span=document.createElement('span');span.className='metric'+(warn?' warn':'');
   const b=document.createElement('b');b.textContent=value;span.append(b,document.createTextNode(label));$('metrics').append(span);
  }
@@ -29,12 +29,12 @@ function renderTable(){
  const tr=document.createElement('tr');
  result.output[0].forEach(label=>{const th=document.createElement('th');th.textContent=label;tr.append(th);});$('thead').append(tr);
  const mode=$('copyScope').value;
- const indexes=result.records.map((r,i)=>({r,i})).filter(({r})=>mode==='all'||(mode==='issues'?r.notes.length>0:r.notes.length===0));
+ const indexes=result.records.map((r,i)=>({r,i})).filter(({r})=>OrderCleaner.matchesScope(r,mode,$('productType').value));
  for(const {r,i}of indexes.slice(0,200)){
   const row=document.createElement('tr');row.title='原表第 '+r.sourceRow+' 行';if(r.alerts?.length)row.className='pair-review';
   result.output[i+1].forEach((value,j)=>{const td=document.createElement('td');td.textContent=value??'';if(j===result.output[0].length-1&&r.notes.length)td.className='warning';row.append(td);});$('tbody').append(row);
  }
- if(!indexes.length){const row=document.createElement('tr'),cell=document.createElement('td');cell.colSpan=result.output[0].length;cell.textContent=mode==='normal'?'没有正常数据。':mode==='issues'?'没有异常数据。':'没有商品数据。';row.append(cell);$('tbody').append(row);}
+ if(!indexes.length){const row=document.createElement('tr'),cell=document.createElement('td');cell.colSpan=result.output[0].length;cell.textContent='当前筛选没有数据。';row.append(cell);$('tbody').append(row);}
  $('previewCount').textContent='显示 '+Math.min(indexes.length,200)+' / '+indexes.length+' 行';
 }
 function processSheet(){
@@ -45,7 +45,7 @@ function processSheet(){
   if(range.e.r>50000||range.e.c>500)throw Error('工作表超出处理范围（最多 50,000 行、501 列），请缩小数据范围后上传。');
   sourceRows=XLSX.utils.sheet_to_json(ws,{header:1,defval:null,raw:true,blankrows:true});
   result=OrderCleaner.convert(sourceRows);render();
-  const n=result.records.filter(r=>r.notes.length).length;
+  const n=result.records.filter(r=>OrderCleaner.matchesScope(r,'issues')).length;
   status('整理完成：共 '+result.records.length+' 行商品'+(n?'，其中 '+n+' 行需要核对。':'，名字数量均匹配。')+'\n订单商品数量保持原值；未匹配商品已保留。');
  }catch(error){clearResult();status(error.message||'工作表整理失败，请检查文件格式。',true);}
 }
@@ -77,6 +77,7 @@ async function loadFile(file){
 }
 $('choose').onclick=()=>$('file').click();$('file').onchange=e=>loadFile(e.target.files[0]);
 $('sheet').onchange=processSheet;
+$('productType').onchange=()=>{updateDownloads();$('copyStatus').textContent='';if(result)renderTable();};
 $('copyScope').onchange=()=>{
  $('issues').checked=$('copyScope').value==='issues';
  $('copyStatus').textContent='';
@@ -94,7 +95,7 @@ for(const [id,mode,label] of downloadOptions) $(id).onclick=()=>{
  if(!result||busy)return;
  $('downloadError').hidden=true;
  try{
-  const wb=OrderCleaner.makeWorkbook(XLSX,result,sourceRows,mode);
+  const wb=OrderCleaner.makeWorkbook(XLSX,result,sourceRows,mode,$('productType').value);
   const bytes=OrderCleaner.styledExcelBytes(XLSX,wb),url=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
   const link=document.createElement('a');link.href=url;link.download=fileName.replace(/\.(xlsx|xls)$/i,'')+'_'+label+'.xlsx';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
  }catch(error){$('downloadError').textContent='导出失败：'+error.message;$('downloadError').hidden=false;}
@@ -108,7 +109,7 @@ document.head.append(library);
 $('copyFeishu').onclick=async()=>{
  if(!result||busy)return;
  try{
-  const text=OrderCleaner.clipboardText(result,$('copyScope').value,$('copyHeaders').checked);
+  const text=OrderCleaner.clipboardText(result,$('copyScope').value,$('copyHeaders').checked,$('productType').value);
   await navigator.clipboard.writeText(text);
   $('copyStatus').textContent='已复制。请在飞书选择起始单元格后粘贴；使用目标区域的字体和字号，建议先设为12号。';
  }catch(error){$('copyStatus').textContent='复制失败：'+error.message+' 请检查浏览器剪贴板权限后重试。';}
